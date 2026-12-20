@@ -491,7 +491,7 @@ class PlayScreen extends StatelessWidget {
       if (type == 'give') {
         lab = '$dName makes the move on $oName';
       } else if (type == 'receive') {
-        lab = '$oName makes the move. $dName holds still and enjoys it';
+        lab = actor == s.seat ? 'Your move. $dName\'s card says:' : '$oName makes the move. $dName holds still and enjoys it';
       } else {
         lab = '$dName says this to $oName';
       }
@@ -515,7 +515,7 @@ class PlayScreen extends StatelessWidget {
           if (iSee) ...[
             Text(lab, style: const TextStyle(color: C.gold, fontSize: 15, fontWeight: FontWeight.w600)),
             gap(8),
-            Text(text, style: const TextStyle(fontSize: 25, height: 1.35)),
+            Text(type == 'receive' && actor == s.seat ? '\u201C$text\u201D' : text, style: const TextStyle(fontSize: 25, height: 1.35)),
           ] else ...[
             Text(tease, style: const TextStyle(fontSize: 25, height: 1.35)),
             if (dn == s.seat) ...[gap(14), Btn('Peek at the card', () => s.ui(() => s.peekCard = true), kind: K.ghost, small: true)],
