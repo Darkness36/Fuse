@@ -1,4 +1,4 @@
-import 'dart:ui' show FontFeature;
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -209,7 +209,7 @@ class HowScreen extends StatelessWidget {
   static const items = [
     ['Two phones, one game', 'Each of you plays on your own phone. Dares, rules and setups stay on the phone they belong to.'],
     ['Beat the clock', 'Every round is timed and every dare raises the Heat. The next round unlocks only when time is up and you are hot enough.'],
-    ['Bend time', 'Spend Heat to Stall (+2 min), Rush (-1 min) or secretly Steal time. Once per round each.'],
+    ['Bend time', 'Whoever is not drawing holds the clock, runs the dare timer and can spend Heat to Stall (+2 min), Rush (-1 min) or secretly Steal time. Once per round each.'],
     ['Keep your hands in line', 'Break a round\'s limits and you spark: lose Heat and freeze for a minute.'],
     ['The safe word wins', 'Hit Stop or say it, and everything stops on both phones.'],
   ];
@@ -398,7 +398,7 @@ class PlayScreen extends StatelessWidget {
     final g = s.game!;
     final r = asInt(g['round']);
     final d = Rules.drawer(g);
-    final host = Rules.host(g);
+    final host = 1 - d; // whoever is not drawing holds the clock
     final iHost = host == s.seat;
     final t = Rules.rem(g);
     final started = g['started'] == true;
@@ -477,7 +477,7 @@ class PlayScreen extends StatelessWidget {
       card = _centerCard(ok ? 'You two are hot enough. The next round is yours.' : 'Not hot enough yet. Heat $heat, you need ${gates[r]}. Do it again, better.', title: 'Time');
       foot = ok ? Btn('Go to Round ${r + 2}: ${kRN[r + 1]}', () => s.mutate(Rules.advance), kind: K.hot, big: true) : Btn('Run it back', () => s.mutate(Rules.replay), kind: K.wine, big: true);
     } else if (!started) {
-      card = _centerCard(iHost ? 'You hold the clock this round. Light the fuse when you are ready.' : '${Rules.nm(s.st, host)} holds the clock this round and will light the fuse.', sub: '${Rules.nm(s.st, d)} draws first.');
+      card = _centerCard(iHost ? 'You hold the clock while ${Rules.nm(s.st, d)} draws. Light the fuse when you are ready.' : '${Rules.nm(s.st, host)} holds the clock while you draw, and will light the fuse.', sub: 'The clock switches to whoever is not drawing each turn.');
       foot = iHost ? Btn('Light it', () => act((x, g) => Rules.toggleClock(g)), kind: K.hot, big: true) : Btn('Waiting for ${Rules.nm(s.st, host)}', null, big: true);
     } else if (g['card'] != null) {
       final c = asMap(g['card']);
@@ -515,9 +515,9 @@ class PlayScreen extends StatelessWidget {
           if (iSee) ...[
             Text(lab, style: const TextStyle(color: C.gold, fontSize: 15, fontWeight: FontWeight.w600)),
             gap(8),
-            Text(type == 'receive' && actor == s.seat ? '\u201C$text\u201D' : text, style: const TextStyle(fontSize: 25, height: 1.35)),
+            Text(type == 'receive' && actor == s.seat ? '\u201C$text\u201D' : text, style: const TextStyle(fontSize: 22, height: 1.35)),
           ] else ...[
-            Text(tease, style: const TextStyle(fontSize: 25, height: 1.35)),
+            Text(tease, style: const TextStyle(fontSize: 22, height: 1.35)),
             if (dn == s.seat) ...[gap(14), Btn('Peek at the card', () => s.ui(() => s.peekCard = true), kind: K.ghost, small: true)],
           ],
         ]),
@@ -532,6 +532,7 @@ class PlayScreen extends StatelessWidget {
             if (cc['id'] != 'none') asList(g['used']).add(cc['id']);
             if (cc['slip'] == true && !asList(g['slipsUsed']).contains(cc['id'])) asList(g['slipsUsed']).add(cc['id']);
             g['card'] = null;
+            g['dare'] = null;
             g['turn'] = asInt(g['turn']) + 1;
           });
         }, kind: K.hot, big: true),
@@ -561,11 +562,7 @@ class PlayScreen extends StatelessWidget {
             gap(8),
             row([
               Btn('Spark', () => s.ui(() => s.local = 'spark'), small: true),
-              Btn('Wildcard', g['wild'] == true ? null : () => s.ui(() => s.local = 'wild'), small: true),
-              Btn('Time', () => s.ui(() => s.local = 'time'), small: true),
-            ], gap: 6),
-            gap(6),
-            row([
+              Btn('Wild', g['wild'] == true ? null : () => s.ui(() => s.local = 'wild'), small: true),
               Btn('Rules', () => s.ui(() => s.local = 'rule'), small: true),
               Btn('Buzz', () {
                 s.buzz();
@@ -575,7 +572,7 @@ class PlayScreen extends StatelessWidget {
                     20));
               }, small: true),
               Btn('Idea', () => s.ui(() => s.local = 'idea'), small: true),
-            ], gap: 6),
+            ], gap: 5),
           ])
         : const SizedBox.shrink();
 
@@ -589,12 +586,67 @@ class PlayScreen extends StatelessWidget {
           Text(kRL[r] as String, style: tMute, textAlign: TextAlign.center),
           gap(12),
           card,
+          if (r < 4 && started && !up) _dareBox(g, iHost),
+          if (r < 4 && started && !up && iHost) _timeRow(g, t, heat),
         ]),
         foot: Column(children: [foot, dock]),
       ),
       ..._eventBanner(context, g),
       ..._overlays(context, g),
     ]);
+  }
+
+  Widget _dareBox(J g, bool ctl) {
+    final dr = g['dare'] == null ? null : asMap(g['dare']);
+    if (dr == null) return const SizedBox.shrink();
+    final sec = asInt(dr['sec']);
+    final end = asInt(dr['end']);
+    final running = end > 0;
+    final left = running ? max(0.0, (end - nowMs()) / 1000) : sec.toDouble();
+    final done = running && left <= 0;
+    if (!ctl && !running) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Box(
+        pad: 10,
+        child: Row(children: [
+          const Text('Dare timer', style: tMute),
+          const SizedBox(width: 12),
+          Text(done ? 'Time!' : fmt(left), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: done ? C.hot : C.ink, fontFeatures: const [FontFeature.tabularFigures()])),
+          const Spacer(),
+          if (ctl)
+            SizedBox(
+              width: 120,
+              child: Btn(running ? 'Restart' : 'Start ${sec}s', () => act((x, g) {
+                if (g['dare'] != null) asMap(g['dare'])['end'] = nowMs() + sec * 1000;
+              }), kind: running ? K.normal : K.hot, small: true),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _timeRow(J g, double t, int heat) {
+    final used = asList(g['ops'])[s.seat] == true;
+    final can = t > 30 && !used;
+    void op(int delta, int cost, bool secret) => act((x, g) {
+          if (asList(g['ops'])[s.seat] == true || asInt(g['heat']) < cost) return;
+          asList(g['ops'])[s.seat] = true;
+          Rules.addHeat(g, -cost);
+          Rules.shiftClock(g, delta);
+          if (!secret) Rules.event(g, delta > 0 ? '${s.me()} stalled: +2:00 on the clock' : '${s.me()} rushed: -1:00 on the clock');
+        });
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: used
+          ? const Text('You bent time this round. Next chance next round.', style: tMute, textAlign: TextAlign.center)
+          : row([
+              Btn('Stall +2:00\n10 Heat', can && heat >= 10 ? () => op(120, 10, false) : null, small: true),
+              Btn('Rush -1:00\n10 Heat', can && heat >= 10 ? () => op(-60, 10, false) : null, small: true),
+              Btn('Steal +2:00\n15 Heat', can && heat >= 15 ? () => op(120, 15, true) : null, small: true),
+              Btn('Steal -1:00\n15 Heat', can && heat >= 15 ? () => op(-60, 15, true) : null, small: true),
+            ], gap: 5),
+    );
   }
 
   Widget _centerCard(String text, {String? title, String? sub}) => Box(
@@ -1068,7 +1120,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         gap(10),
         Row(children: [
-          const Expanded(child: Text('Secret clock: only the phone holding the clock sees the time', style: tBody)),
+          const Expanded(child: Text('Secret clock: hide the round time from whoever is drawing', style: tBody)),
           Switch(value: s.st['secretClock'] == true, activeTrackColor: C.hot, onChanged: (v) => s.mutate((x) => x['secretClock'] = v)),
         ]),
       ]);

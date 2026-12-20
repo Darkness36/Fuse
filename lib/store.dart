@@ -135,6 +135,16 @@ class Rules {
       k++;
     }
     g['card'] = {...left[k], 'drawer': drawer(g)};
+    final sec = dareSeconds(left[k]['x'] as String);
+    g['dare'] = sec == null ? null : {'sec': sec, 'end': 0};
+  }
+
+  /// Seconds a dare should run, read from its text ("45 seconds", "one minute").
+  static int? dareSeconds(String text) {
+    final m = RegExp(r'(\d+)\s*seconds?').firstMatch(text);
+    if (m != null) return int.parse(m.group(1)!);
+    if (RegExp(r'\b(one|1)\s+minute\b').hasMatch(text)) return 60;
+    return null;
   }
 
   static void newGame(J s) {
@@ -262,6 +272,7 @@ class Store extends ChangeNotifier {
   String? _lastEv;
   String? _lastCard;
   bool _lastUp = false;
+  bool _lastDare = false;
 
   String get pin => sp.getString('pin') ?? '';
   J? get game => st['game'] == null ? null : asMap(st['game']);
@@ -288,6 +299,11 @@ class Store extends ChangeNotifier {
     final up = g['started'] == true && Rules.rem(g) <= 0;
     if (up && !_lastUp) HapticFeedback.heavyImpact();
     _lastUp = up;
+    final dr = g['dare'] == null ? null : asMap(g['dare']);
+    final dareDone = dr != null && asInt(dr['end']) > 0 && asInt(dr['end']) <= nowMs();
+    if (dareDone && !_lastDare) HapticFeedback.heavyImpact();
+    _lastDare = dareDone;
+    if (dr != null && asInt(dr['end']) > 0 && !dareDone) notifyListeners();
     if (g['running'] == true || g['ov'] != null || g['ev'] != null) notifyListeners();
   }
 
